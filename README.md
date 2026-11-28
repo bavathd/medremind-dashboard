@@ -36,7 +36,9 @@ patients/{patientId}
   profile: { name, age, phone, deviceId, doctorId, createdAt }
   schedule/current: { v, tz, meds: [
       { id, name, dose, times: ["08:00","20:00"], days: [1,1,1,1,1,1,1],
-        color, start, end }
+        color, start, end,
+        slot,    // dispenser container 1-4 (one medicine per container)
+        count }  // pills dropped per dose (1-4)
   ] }
   adherence/{eventId}: { medId, medName, scheduledAt, action, at, syncedVia }
 ```

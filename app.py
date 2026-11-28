@@ -227,6 +227,17 @@ with tab_schedule:
                         value=", ".join(med.get("times", [])), key=f"times_{i}",
                     )
                     med["times"] = [t.strip() for t in times_str.split(",") if t.strip()]
+                    # Dispenser: which physical container holds this medicine,
+                    # and how many pills to drop per dose.
+                    med["slot"] = int(st.selectbox(
+                        "Container (dispenser)", [1, 2, 3, 4],
+                        index=min(max(int(med.get("slot", i + 1 if i < 4 else 1)), 1), 4) - 1,
+                        key=f"slot_{i}",
+                    ))
+                    med["count"] = int(st.number_input(
+                        "Pills per dose", min_value=1, max_value=4, step=1,
+                        value=min(max(int(med.get("count", 1)), 1), 4), key=f"count_{i}",
+                    ))
                 with c3:
                     color_name = st.selectbox(
                         "Color", list(COLOR_CHOICES.keys()),
@@ -281,8 +292,16 @@ with tab_schedule:
         st.divider()
         if st.button("Save schedule to Firestore", type="primary"):
             clean_meds = [m for m in st.session_state.meds_editor if m.get("name") and m.get("times")]
-            new_v = save_schedule(pid, clean_meds)
-            st.success(f"Saved. Schedule is now v{new_v} — device will sync on next BLE connection.")
+            # One container holds one medicine: refuse to save duplicates.
+            slots = [m.get("slot") for m in clean_meds]
+            dupes = sorted({s for s in slots if slots.count(s) > 1})
+            if len(clean_meds) > 4:
+                st.error("The dispenser has 4 containers — at most 4 medicines.")
+            elif dupes:
+                st.error(f"Container {', '.join(map(str, dupes))} is assigned to more than one medicine.")
+            else:
+                new_v = save_schedule(pid, clean_meds)
+                st.success(f"Saved. Schedule is now v{new_v} — the dispenser picks it up over Wi-Fi within 5 minutes.")
 
 # ---- Adherence tab ---------------------------------------------------------
 with tab_adherence:
