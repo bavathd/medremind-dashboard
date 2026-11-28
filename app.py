@@ -26,6 +26,7 @@ store so you can try the UI before wiring up Firebase.
 
 import os
 import json
+import re
 import uuid
 import datetime as dt
 
@@ -133,6 +134,17 @@ def get_adherence(patient_id):
     return [d.to_dict() for d in docs]
 
 
+def normalize_time(t):
+    """'8:5' -> '08:05'; returns None if not a real 24h time (e.g. '12:89')."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{1,2})", t.strip())
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return None
+    return f"{h:02d}:{mi:02d}"
+
+
 DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 COLOR_CHOICES = {
     "Teal": "#1D9E75", "Coral": "#D85A30", "Blue": "#378ADD",
@@ -226,7 +238,11 @@ with tab_schedule:
                         "Times (comma-separated, 24h HH:MM)",
                         value=", ".join(med.get("times", [])), key=f"times_{i}",
                     )
-                    med["times"] = [t.strip() for t in times_str.split(",") if t.strip()]
+                    entered = [t.strip() for t in times_str.split(",") if t.strip()]
+                    med["times"] = [normalize_time(t) for t in entered if normalize_time(t)]
+                    invalid = [t for t in entered if not normalize_time(t)]
+                    if invalid:
+                        st.error(f"Invalid time(s), not saved: {', '.join(invalid)} — use 24h HH:MM (00:00–23:59)")
                     # Dispenser: which physical container holds this medicine,
                     # and how many pills to drop per dose.
                     med["slot"] = int(st.selectbox(
@@ -318,7 +334,20 @@ with tab_adherence:
             st.info("No adherence events recorded yet for this patient.")
         else:
             df = pd.DataFrame(events)
-            df["scheduledAt"] = pd.to_datetime(df["scheduledAt"])
+            # Don't let one malformed event (e.g. "12:89" from an invalid
+            # schedule time) crash the page: parse leniently, report, skip.
+            raw = df["scheduledAt"].astype(str)
+            df["scheduledAt"] = pd.to_datetime(raw, format="%Y-%m-%dT%H:%M:%S", errors="coerce")
+            bad = df["scheduledAt"].isna()
+            if bad.any():
+                st.warning(
+                    f"Skipped {int(bad.sum())} event(s) with an invalid scheduledAt: "
+                    + ", ".join(sorted(set(raw[bad])))
+                )
+                df = df[~bad].copy()
+            if df.empty:
+                st.info("No valid adherence events to show.")
+                st.stop()
             df["date"] = df["scheduledAt"].dt.date
 
             c1, c2, c3 = st.columns(3)
